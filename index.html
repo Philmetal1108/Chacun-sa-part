@@ -1,0 +1,161 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chacun sa part</title><meta name="theme-color" content="#0a0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--bg:#0a0b0d;--p:#14171f;--p2:#1c2130;--tx:#e8ebf2;--mu:#8b93a7;--ac:#22c36b;color-scheme:dark}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--tx);font:16px/1.4 "Segoe UI",system-ui,sans-serif}
+main,header{max-width:640px;margin:auto;padding:0 14px}main{padding-bottom:150px}
+header{padding-top:calc(12px + env(safe-area-inset-top))}h1{font-size:18px;font-weight:600}
+.card{background:var(--p);border-radius:14px;padding:14px;margin:12px 0;border-left:5px solid var(--ac)}
+#sum{display:block;font-size:26px;font-weight:600}
+h2{font-size:15px;margin:18px 0 8px;color:var(--mu)}
+button,input,select{font:inherit;color:inherit;background:var(--p2);border:1px solid #2c3858;border-radius:10px;padding:10px 12px;min-height:44px;width:100%;min-width:0}
+button{border:0;cursor:pointer}#save,#open{background:var(--ac);color:#04170b;font-weight:600}
+button.s{width:auto;background:none;color:var(--ac);padding:6px}
+.r{display:flex;gap:8px;align-items:center;margin:6px 0}.r>span{flex:1;overflow-wrap:anywhere}
+.r input[type=checkbox]{width:22px;min-height:22px;accent-color:var(--ac)}.r .m{width:110px;text-align:right}
+#list .r,#due .r{background:var(--p);border-radius:10px;padding:10px 12px}
+small{color:var(--mu)}.bad{color:#ff4d5e}[hidden]{display:none!important}
+#open{position:fixed;right:max(16px,calc(50% - 304px));bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:28px;padding:0}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--p);border-top:1px solid #2c3858;padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;border-radius:0;min-height:56px;color:var(--mu)}nav button.on{color:var(--ac);box-shadow:inset 0 2px var(--ac)}
+#sh{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:9}
+#sh>div{background:var(--p);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+</style></head><body>
+<header><h1>Chacun sa part</h1></header><main>
+<div class="card"><small>Total du voyage</small><span id="sum"></span></div>
+<section><h2>Qui rembourse qui</h2><div id="due"></div></section>
+<section><h2>Dépenses</h2><div id="list"></div></section>
+<section><h2>Le groupe</h2><div id="people"></div><div class="r"><input id="name" placeholder="Prénom"><button class="s" id="add">Ajouter</button></div><button id="send">Envoyer le résumé</button>
+<div class="r"><button id="exp">Sauvegarder</button><button id="imp">Restaurer</button></div><input type="file" id="file" accept=".json,application/json" hidden><p id="msg"></p>
+<button class="s" id="reset">Effacer le voyage</button></section>
+</main>
+<button id="open" aria-label="Nouvelle dépense">+</button><nav></nav>
+<div id="sh" hidden><div><div class="r"><span><b id="ft"></b></span><button class="s" id="close">Fermer</button></div>
+<div class="r"><input id="label" placeholder="Restaurant, essence…"></div>
+<div class="r"><input id="total" inputmode="decimal" placeholder="Total payé (€)"><select id="payer" aria-label="Qui a payé"></select></div>
+<small>Montant de chacun. Cochez ceux qui se partagent le reste.</small>
+<div id="parts"></div><p id="rest"></p><button id="save">Enregistrer</button></div></div>
+<script>
+let S={p:[],e:[]},edit=null;
+try{S=JSON.parse(localStorage.getItem('parts'))||S}catch(_){}
+const $=i=>document.getElementById(i);
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const cents=v=>{v=v.replace(/\s/g,'').replace(',','.');return v===''?0:/^\d+(\.\d{1,2})?$/.test(v)?Math.round(v*100):NaN};
+const eur=c=>(c/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const store=()=>{try{localStorage.setItem('parts',JSON.stringify(S))}catch(_){}};
+
+function form(x){
+  edit=x?x.id:null;
+  $('ft').textContent=x?'Modifier la dépense':'Nouvelle dépense';
+  $('label').value=x?x.label:'';
+  $('total').value=x?(x.total/100).toFixed(2):'';
+  $('payer').innerHTML=S.p.map((n,i)=>`<option value="${i}">Payé par ${esc(n)}</option>`).join('');
+  if(x)$('payer').value=x.payer;
+  $('parts').innerHTML=S.p.map((n,i)=>`<div class="r"><input type="checkbox" id="c${i}" aria-label="Partage le reste" ${x&&x.share.includes(i)?'checked':''}><span>${esc(n)}</span><input class="m" id="a${i}" inputmode="decimal" placeholder="0,00" value="${x&&x.exact[i]?(x.exact[i]/100).toFixed(2):''}"></div>`).join('');
+  calc();
+}
+function read(){
+  const total=cents($('total').value),exact=S.p.map((_,i)=>cents($('a'+i).value)),share=S.p.map((_,i)=>i).filter(i=>$('c'+i).checked);
+  const rest=total-exact.reduce((a,b)=>a+b,0);
+  let err='';
+  if(Number.isNaN(rest))err='Montant non valide';
+  else if(!S.p.length)err='Ajoutez d’abord les participants';
+  else if(total<=0)err='Indiquez le total';
+  else if(rest<0)err='Les parts dépassent le total de '+eur(-rest);
+  else if(rest>0&&!share.length)err='Il reste '+eur(rest)+' à attribuer';
+  return{total,exact,share,rest,err};
+}
+function calc(){
+  const d=read();
+  $('rest').className=d.err?'bad':'';
+  $('rest').textContent=d.err||(d.rest?`Reste ${eur(d.rest)} partagé entre ${d.share.length} personne(s)`:'Le compte est bon');
+  $('save').disabled=!!d.err;$('save').style.opacity=d.err?.5:1;
+}
+function render(){
+  $('people').textContent=S.p.join(', ')||'Personne pour l’instant.';
+  const b=S.p.map(()=>0);
+  S.e.forEach(x=>{
+    b[x.payer]+=x.total;
+    x.exact.forEach((v,i)=>b[i]-=v);
+    const r=x.total-x.exact.reduce((a,v)=>a+v,0),n=x.share.length;
+    x.share.forEach((i,k)=>b[i]-=Math.floor(r/n)+(k<r%n?1:0));
+  });
+  const q=b.map((v,i)=>({v,i})),out=[];
+  for(;;){
+    q.sort((a,c)=>a.v-c.v);
+    const d=q[0],c=q[q.length-1];
+    if(!d||d.v>=0)break;
+    const m=Math.min(-d.v,c.v);d.v+=m;c.v-=m;
+    out.push(`<div class="r"><span>${esc(S.p[d.i])} → ${esc(S.p[c.i])}</span><b>${eur(m)}</b></div>`);
+  }
+  $('due').innerHTML=out.join('')||'<small>Les comptes sont équilibrés.</small>';
+  $('list').innerHTML=S.e.map(x=>`<div class="r"><span>${esc(x.label)}<br><small>${eur(x.total)}, payé par ${esc(S.p[x.payer])}</small></span><button class="s" data-m="${x.id}">Modifier</button><button class="s" data-d="${x.id}">Suppr.</button></div>`).join('')||'<small>Aucune dépense.</small>';
+}
+$('add').onclick=()=>{
+  const n=$('name').value.trim();
+  if(!n||S.p.includes(n))return;
+  const d=S.p.map((_,i)=>[$('a'+i).value,$('c'+i).checked]),l=$('label').value,t=$('total').value,p=$('payer').value,id=edit;
+  S.p.push(n);$('name').value='';store();render();form();
+  edit=id;$('label').value=l;$('total').value=t;if(p)$('payer').value=p;
+  d.forEach(([v,c],i)=>{$('a'+i).value=v;$('c'+i).checked=c});calc();
+};
+$('save').onclick=()=>{
+  const d=read();if(d.err)return;
+  const x={id:edit||Date.now(),label:$('label').value.trim()||'Dépense',payer:+$('payer').value,total:d.total,exact:d.exact,share:d.share};
+  const k=S.e.findIndex(y=>y.id===x.id);
+  k<0?S.e.push(x):S.e[k]=x;
+  store();render();form();
+};
+$('list').onclick=ev=>{
+  const t=ev.target,{m,d}=t.dataset;
+  if(m){form(S.e.find(x=>x.id==m));$('ft').scrollIntoView()}
+  if(d){
+    if(t.textContent!=='Confirmer ?'){t.textContent='Confirmer ?';return}
+    S.e=S.e.filter(x=>x.id!=d);store();render();form();
+  }
+};
+document.addEventListener('input',e=>{if(e.target.id!=='name')calc()});
+render();form();
+
+const secs=[...document.querySelectorAll('section')],nav=document.querySelector('nav'),sh=$('sh');
+['Comptes','Dépenses','Groupe'].forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>tab(i);nav.append(b)});
+function tab(n){secs.forEach((s,i)=>s.hidden=i!==n);[...nav.children].forEach((b,i)=>b.className=i===n?'on':'');scrollTo(0,0)}
+const total=()=>$('sum').textContent=eur(S.e.reduce((a,x)=>a+x.total,0));
+$('open').onclick=()=>{if(!S.p.length)return tab(2);form();sh.hidden=false};
+$('close').onclick=()=>{sh.hidden=true;form()};
+$('save').addEventListener('click',()=>{sh.hidden=true;total();tab(0)});
+$('list').addEventListener('click',e=>{total();if(e.target.dataset.m)sh.hidden=false});
+$('reset').onclick=e=>{const b=e.target;if(b.textContent!=='Tout effacer ?'){b.textContent='Tout effacer ?';return}b.textContent='Effacer le voyage';S={p:[],e:[]};store();render();form();total()};
+total();tab(S.p.length?0:2);
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+
+const say=t=>$('msg').textContent=t;
+async function share(data,copy){
+  try{
+    if(navigator.share&&(!data.files||navigator.canShare(data)))return await navigator.share(data);
+    if(copy){await navigator.clipboard.writeText(copy);return say('Résumé copié.')}
+    const a=document.createElement('a');a.href=URL.createObjectURL(data.files[0]);a.download=data.files[0].name;a.click();
+  }catch(e){if(e.name!=='AbortError')say('Envoi impossible sur ce téléphone.')}
+}
+$('send').onclick=()=>{
+  const t=['Chacun sa part, total '+$('sum').textContent,'',...S.e.map(x=>`${x.label} : ${eur(x.total)} (payé par ${S.p[x.payer]})`),'','Remboursements :',...[...$('due').children].map(r=>[...r.children].map(c=>c.textContent).join(' : ')||r.textContent)].join('\n');
+  share({text:t},t);
+};
+$('exp').onclick=()=>share({files:[new File([JSON.stringify(S)],'chacun-sa-part.txt',{type:'text/plain'})]});
+$('imp').onclick=()=>$('file').click();
+$('file').accept='.txt,.json';
+const num=Number.isInteger;
+$('file').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text()),n=d.p.length,who=i=>num(i)&&i>=0&&i<n;
+    if(!d.p.every(s=>typeof s==='string')||!d.e.every(x=>num(x.id)&&typeof x.label==='string'&&who(x.payer)&&num(x.total)&&x.exact.every(num)&&x.share.every(who)))throw 0;
+    S=d;store();render();form();total();say('Sauvegarde restaurée.');
+  }catch(_){say('Ce fichier n’est pas une sauvegarde valide.')}
+  e.target.value='';
+};
+</script></body></html>
