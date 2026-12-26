@@ -22,8 +22,8 @@ small{color:var(--mu)}.bad{color:#ff4d5e}[hidden]{display:none!important}
 #open{position:fixed;right:max(16px,calc(50% - 304px));bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:28px;padding:0}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--p);border-top:1px solid #2c3858;padding-bottom:env(safe-area-inset-bottom)}
 nav button{background:none;border-radius:0;min-height:56px;color:var(--mu)}nav button.on{color:var(--ac);box-shadow:inset 0 2px var(--ac)}
-#sh{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:9}
-#sh>div{background:var(--p);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+#sh,#pv{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:9}
+#sh>div,#pv>div{background:var(--p);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 table{width:100%;border-collapse:collapse;background:var(--p);border-radius:10px;font-size:14px}
 th,td{padding:9px 6px;text-align:right;border-bottom:1px solid #222c44}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}th{color:var(--mu);font-weight:600}
 .pos{color:#3ddc97}.neg{color:#ff4d5e}.box{background:var(--p);border-radius:10px;padding:10px 12px;margin:8px 0}.r .m{width:84px;padding:8px}.r div.h{width:84px;text-align:right;color:var(--mu);font-size:13px}
@@ -44,6 +44,7 @@ th,td{padding:9px 6px;text-align:right;border-bottom:1px solid #222c44}th:first-
 <button data-a="equal">Diviser à parts égales</button>
 <small>Indiquez ce que chacun a consommé. Cochez ceux qui se partagent le reste.</small>
 <div id="parts"></div><p id="rest"></p><button id="save">Enregistrer</button></div></div>
+<div id="pv" hidden><div></div></div>
 <script>
 const $=i=>document.getElementById(i),num=Number.isInteger;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -80,10 +81,16 @@ function render(){
   const t=T(),{a,out}=accounts(t),total=add(t.e.map(x=>x.total));
   $('title').textContent=t.name;$('sum').textContent=eur(total);$('tname').value=t.name;
   $('people').textContent=t.p.join(', ')||'Ajoutez les participants.';
-  $('bal').innerHTML=t.p.length?'<table><tr><th>Nom</th><th>A payé</th><th>Consommé</th><th>Solde</th></tr>'+a.map(p=>{const s=p.paid-p.used;return`<tr><td>${esc(p.n)}</td><td>${eur(p.paid)}</td><td>${eur(p.used)}</td><td class="${s<0?'neg':'pos'}">${s>0?'+':''}${eur(s)}</td></tr>`}).join('')+'</table><small>Solde positif : on lui doit de l’argent. Négatif : il doit en rendre.</small>':'';
+  $('bal').innerHTML=t.p.length?'<table><tr><th>Nom</th><th>A payé</th><th>Consommé</th><th>Solde</th></tr>'+a.map(p=>{const s=p.paid-p.used;return`<tr><td><button class="s" data-a="person" data-i="${a.indexOf(p)}">${esc(p.n)} ›</button></td><td>${eur(p.paid)}</td><td>${eur(p.used)}</td><td class="${s<0?'neg':'pos'}">${s>0?'+':''}${eur(s)}</td></tr>`}).join('')+'</table><small>Solde positif : on lui doit de l’argent. Négatif : il doit en rendre.</small>':'';
   $('due').innerHTML=out.map(([d,c,m])=>`<div class="r box"><span>${esc(d)} doit à ${esc(c)}</span><b>${eur(m)}</b></div>`).join('')||'<p><small>Personne ne doit rien.</small></p>';
   $('list').innerHTML=t.e.map(x=>`<div class="box"><div class="r"><span><b>${esc(x.label)}</b> <small>${esc(x.date.split('-').reverse().join('/'))}</small></span><b>${eur(x.total)}</b></div><small>Payé : ${names(t,x.paid)}<br>Consommé : ${names(t,dues(t,x))}</small><div><button class="s" data-a="edit" data-id="${x.id}">Modifier</button><button class="s" data-a="del" data-id="${x.id}">Supprimer</button></div></div>`).join('')||'<small>Aucune dépense. Touchez + pour en ajouter une.</small>';
   $('trips').innerHTML='<table><tr><th>Voyage</th><th>Total</th><th>Par personne</th></tr>'+S.t.map(v=>{const s=add(v.e.map(x=>x.total));return`<tr><td><button class="s" data-a="go" data-id="${v.id}">${v===t?'✓ ':''}${esc(v.name)}</button></td><td>${eur(s)}</td><td>${v.p.length?eur(Math.round(s/v.p.length)):'-'}</td></tr>`}).join('')+'</table>';
+}
+function person(i){
+  const t=T(),p=accounts(t).a[i],s=p.paid-p.used;
+  const rows=t.e.map(x=>{const paid=x.paid[i]||0,used=dues(t,x)[i];return paid||used?`<tr><td>${esc(x.label)}<br><small>${esc(x.date.split('-').reverse().join('/'))}</small></td><td>${paid?eur(paid):'-'}</td><td>${used?eur(used):'-'}</td></tr>`:''}).join('');
+  $('pv').firstElementChild.innerHTML=`<div class="r"><span><b>${esc(p.n)}</b></span><button class="s" data-a="pclose">Fermer</button></div><table><tr><th>Dépense</th><th>A payé</th><th>Consommé</th></tr>${rows}<tr><th>Total</th><th>${eur(p.paid)}</th><th>${eur(p.used)}</th></tr></table><p class="${s<0?'neg':'pos'}">${s<0?'Doit encore '+eur(-s):s>0?'On lui doit '+eur(s):'Quitte'}</p>`;
+  $('pv').hidden=false;
 }
 function form(x){
   const t=T();edit=x?x.id:null;
@@ -132,6 +139,8 @@ document.addEventListener('click',ev=>{
     if(!who.length)who=t.p.map((_,i)=>i);
     const d=split(t.p.length,[],who,total);
     t.p.forEach((_,i)=>{$('c'+i).checked=who.includes(i);$('a'+i).value=val(d[i])});return calc()}
+  if(a==='person')return person(+b.dataset.i);
+  if(a==='pclose')$('pv').hidden=true;
   if(a==='close')$('sh').hidden=true;
   if(a==='edit')return form(t.e.find(x=>x.id==id));
   if(a==='del')t.e=t.e.filter(x=>x.id!=id);
