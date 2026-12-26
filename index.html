@@ -41,6 +41,7 @@ th,td{padding:9px 6px;text-align:right;border-bottom:1px solid #222c44}th:first-
 <div id="sh" hidden><div><div class="r"><span><b id="ft"></b></span><button class="s" data-a="close">Fermer</button></div>
 <div class="r"><input id="label" placeholder="Restaurant, essence…"><input id="date" type="date"></div>
 <div class="r"><input id="total" inputmode="decimal" placeholder="Total de la note (€)"><select id="who" aria-label="Qui a payé"></select></div>
+<button data-a="equal">Diviser à parts égales</button>
 <small>Indiquez ce que chacun a consommé. Cochez ceux qui se partagent le reste.</small>
 <div id="parts"></div><p id="rest"></p><button id="save">Enregistrer</button></div></div>
 <script>
@@ -125,6 +126,12 @@ $('save').onclick=()=>{
 document.addEventListener('click',ev=>{
   const b=ev.target,{a,id}=b.dataset,t=T();if(!a)return;
   if(a==='del'||a==='deltrip'){if(!b.dataset.ok){b.dataset.ok=1;b.dataset.txt=b.textContent;b.textContent='Confirmer la suppression ?';setTimeout(()=>{delete b.dataset.ok;b.textContent=b.dataset.txt},4000);return}delete b.dataset.ok;b.textContent=b.dataset.txt}
+  if(a==='equal'){const total=cents($('total').value);
+    if(!(total>0)){calc();return}
+    let who=t.p.map((_,i)=>i).filter(i=>$('c'+i).checked);
+    if(!who.length)who=t.p.map((_,i)=>i);
+    const d=split(t.p.length,[],who,total);
+    t.p.forEach((_,i)=>{$('c'+i).checked=who.includes(i);$('a'+i).value=val(d[i])});return calc()}
   if(a==='close')$('sh').hidden=true;
   if(a==='edit')return form(t.e.find(x=>x.id==id));
   if(a==='del')t.e=t.e.filter(x=>x.id!=id);
