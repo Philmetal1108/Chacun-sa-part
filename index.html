@@ -24,138 +24,144 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--p);bord
 nav button{background:none;border-radius:0;min-height:56px;color:var(--mu)}nav button.on{color:var(--ac);box-shadow:inset 0 2px var(--ac)}
 #sh{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:9}
 #sh>div{background:var(--p);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+table{width:100%;border-collapse:collapse;background:var(--p);border-radius:10px;font-size:14px}
+th,td{padding:9px 6px;text-align:right;border-bottom:1px solid #222c44}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}th{color:var(--mu);font-weight:600}
+.pos{color:#3ddc97}.neg{color:#ff4d5e}.box{background:var(--p);border-radius:10px;padding:10px 12px;margin:8px 0}.r .m{width:84px;padding:8px}.r div.h{width:84px;text-align:right;color:var(--mu);font-size:13px}
 </style></head><body>
-<header><h1>Chacun sa part</h1></header><main>
-<div class="card"><small>Total du voyage</small><span id="sum"></span></div>
-<section><h2>Qui rembourse qui</h2><div id="due"></div></section>
-<section><h2>Dépenses</h2><div id="list"></div></section>
-<section><h2>Le groupe</h2><div id="people"></div><div class="r"><input id="name" placeholder="Prénom"><button class="s" id="add">Ajouter</button></div><button id="send">Envoyer le résumé</button>
-<div class="r"><button id="exp">Sauvegarder</button><button id="imp">Restaurer</button></div><input type="file" id="file" accept=".json,application/json" hidden><p id="msg"></p>
-<button class="s" id="reset">Effacer le voyage</button></section>
+<header><h1 id="title"></h1></header><main>
+<div class="card"><small>Total des dépenses communes</small><span id="sum"></span></div>
+<section><h2>Bilan par personne</h2><div id="bal"></div><h2>Qui rembourse qui</h2><div id="due"></div><button id="send">Envoyer le résumé</button></section>
+<section><h2>Historique</h2><div id="list"></div></section>
+<section><h2>Ce voyage</h2><input id="tname" aria-label="Nom du voyage"><div id="people" class="r"></div><div class="r"><input id="name" placeholder="Prénom"><button class="s" data-a="add">Ajouter</button></div>
+<h2>Mes voyages</h2><div id="trips"></div><button data-a="new">Nouveau voyage</button>
+<div class="r"><button id="exp">Sauvegarder</button><button id="imp">Restaurer</button></div><input type="file" id="file" accept=".txt,.json" hidden><p id="msg"></p>
+<button class="s" data-a="deltrip">Supprimer ce voyage</button></section>
 </main>
 <button id="open" aria-label="Nouvelle dépense">+</button><nav></nav>
-<div id="sh" hidden><div><div class="r"><span><b id="ft"></b></span><button class="s" id="close">Fermer</button></div>
-<div class="r"><input id="label" placeholder="Restaurant, essence…"></div>
-<div class="r"><input id="total" inputmode="decimal" placeholder="Total payé (€)"><select id="payer" aria-label="Qui a payé"></select></div>
-<small>Montant de chacun. Cochez ceux qui se partagent le reste.</small>
+<div id="sh" hidden><div><div class="r"><span><b id="ft"></b></span><button class="s" data-a="close">Fermer</button></div>
+<div class="r"><input id="label" placeholder="Restaurant, essence…"><input id="date" type="date"></div>
+<div class="r"><input id="total" inputmode="decimal" placeholder="Total de la note (€)"><select id="who" aria-label="Qui a payé"></select></div>
+<small>Indiquez ce que chacun a consommé. Cochez ceux qui se partagent le reste.</small>
 <div id="parts"></div><p id="rest"></p><button id="save">Enregistrer</button></div></div>
 <script>
-let S={p:[],e:[]},edit=null;
-try{S=JSON.parse(localStorage.getItem('parts'))||S}catch(_){}
-const $=i=>document.getElementById(i);
-const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=i=>document.getElementById(i),num=Number.isInteger;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const cents=v=>{v=v.replace(/\s/g,'').replace(',','.');return v===''?0:/^\d+(\.\d{1,2})?$/.test(v)?Math.round(v*100):NaN};
 const eur=c=>(c/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
-const store=()=>{try{localStorage.setItem('parts',JSON.stringify(S))}catch(_){}};
-
+const val=c=>c?(c/100).toFixed(2):'';
+const add=a=>a.reduce((s,v)=>s+v,0);
+const trip=(id,name)=>({id,name,p:[],e:[]});
+const conv=d=>d.t?d:{cur:1,t:[{id:1,name:'Mon voyage',p:d.p,e:d.e.map(x=>({...x,date:'',paid:d.p.map((_,i)=>i===x.payer?x.total:0)}))}]};
+let S={cur:1,t:[trip(1,'Mon voyage')]},edit=null,readOk=true;
+try{const raw=localStorage.getItem('parts');if(raw){const d=JSON.parse(raw);if(!d.t)localStorage.setItem('parts_v1',raw);S=conv(d)}}catch(_){readOk=false}
+const T=()=>S.t.find(t=>t.id===S.cur)||S.t[0];
+const store=()=>{if(readOk)try{localStorage.setItem('parts',JSON.stringify(S))}catch(_){}};
+function split(n,exact,share,total){
+  const due=Array.from({length:n},(_,i)=>exact[i]||0),r=total-add(due),k=share.length;
+  share.forEach((i,j)=>due[i]+=Math.floor(r/k)+(j<r%k?1:0));
+  return due;
+}
+const dues=(t,x)=>split(t.p.length,x.exact,x.share,x.total);
+function accounts(t){
+  const a=t.p.map(n=>({n,paid:0,used:0}));
+  t.e.forEach(x=>{const d=dues(t,x);a.forEach((p,i)=>{p.paid+=x.paid[i]||0;p.used+=d[i]})});
+  const q=a.map(p=>({n:p.n,v:p.paid-p.used})),out=[];
+  while(q.length){
+    q.sort((x,y)=>x.v-y.v);
+    const d=q[0],c=q[q.length-1];
+    if(d.v>=0||c.v<=0)break;
+    const m=Math.min(-d.v,c.v);d.v+=m;c.v-=m;out.push([d.n,c.n,m]);
+  }
+  return{a,out};
+}
+const names=(t,arr)=>t.p.map((n,i)=>arr[i]?esc(n)+' '+eur(arr[i]):'').filter(Boolean).join(', ');
+function render(){
+  const t=T(),{a,out}=accounts(t),total=add(t.e.map(x=>x.total));
+  $('title').textContent=t.name;$('sum').textContent=eur(total);$('tname').value=t.name;
+  $('people').textContent=t.p.join(', ')||'Ajoutez les participants.';
+  $('bal').innerHTML=t.p.length?'<table><tr><th>Nom</th><th>A payé</th><th>Consommé</th><th>Solde</th></tr>'+a.map(p=>{const s=p.paid-p.used;return`<tr><td>${esc(p.n)}</td><td>${eur(p.paid)}</td><td>${eur(p.used)}</td><td class="${s<0?'neg':'pos'}">${s>0?'+':''}${eur(s)}</td></tr>`}).join('')+'</table><small>Solde positif : on lui doit de l’argent. Négatif : il doit en rendre.</small>':'';
+  $('due').innerHTML=out.map(([d,c,m])=>`<div class="r box"><span>${esc(d)} doit à ${esc(c)}</span><b>${eur(m)}</b></div>`).join('')||'<p><small>Personne ne doit rien.</small></p>';
+  $('list').innerHTML=t.e.map(x=>`<div class="box"><div class="r"><span><b>${esc(x.label)}</b> <small>${esc(x.date.split('-').reverse().join('/'))}</small></span><b>${eur(x.total)}</b></div><small>Payé : ${names(t,x.paid)}<br>Consommé : ${names(t,dues(t,x))}</small><div><button class="s" data-a="edit" data-id="${x.id}">Modifier</button><button class="s" data-a="del" data-id="${x.id}">Supprimer</button></div></div>`).join('')||'<small>Aucune dépense. Touchez + pour en ajouter une.</small>';
+  $('trips').innerHTML='<table><tr><th>Voyage</th><th>Total</th><th>Par personne</th></tr>'+S.t.map(v=>{const s=add(v.e.map(x=>x.total));return`<tr><td><button class="s" data-a="go" data-id="${v.id}">${v===t?'✓ ':''}${esc(v.name)}</button></td><td>${eur(s)}</td><td>${v.p.length?eur(Math.round(s/v.p.length)):'-'}</td></tr>`}).join('')+'</table>';
+}
 function form(x){
-  edit=x?x.id:null;
+  const t=T();edit=x?x.id:null;
   $('ft').textContent=x?'Modifier la dépense':'Nouvelle dépense';
-  $('label').value=x?x.label:'';
-  $('total').value=x?(x.total/100).toFixed(2):'';
-  $('payer').innerHTML=S.p.map((n,i)=>`<option value="${i}">Payé par ${esc(n)}</option>`).join('');
-  if(x)$('payer').value=x.payer;
-  $('parts').innerHTML=S.p.map((n,i)=>`<div class="r"><input type="checkbox" id="c${i}" aria-label="Partage le reste" ${x&&x.share.includes(i)?'checked':''}><span>${esc(n)}</span><input class="m" id="a${i}" inputmode="decimal" placeholder="0,00" value="${x&&x.exact[i]?(x.exact[i]/100).toFixed(2):''}"></div>`).join('');
-  calc();
+  $('label').value=x?x.label:'';$('date').value=x?x.date:new Date().toLocaleDateString('sv');$('total').value=x?val(x.total):'';
+  $('who').innerHTML=t.p.map((n,i)=>`<option value="${i}">Payé par ${esc(n)}</option>`).join('')+'<option value="-1">Plusieurs payeurs</option>';
+  if(x){const w=x.paid.findIndex(v=>v===x.total);$('who').value=w}
+  $('parts').innerHTML='<div class="r"><span></span><span></span><div class="h">A payé</div><div class="h">Consommé</div></div>'+t.p.map((n,i)=>`<div class="r"><input type="checkbox" id="c${i}" aria-label="Partage le reste" ${x&&x.share.includes(i)?'checked':''}><span>${esc(n)}</span><input class="m h" id="y${i}" inputmode="decimal" aria-label="Payé par ${esc(n)}" value="${x?val(x.paid[i]):''}"><input class="m" id="a${i}" inputmode="decimal" aria-label="Consommé par ${esc(n)}" value="${x?val(x.exact[i]):''}"></div>`).join('');
+  calc();$('sh').hidden=false;
 }
 function read(){
-  const total=cents($('total').value),exact=S.p.map((_,i)=>cents($('a'+i).value)),share=S.p.map((_,i)=>i).filter(i=>$('c'+i).checked);
-  const rest=total-exact.reduce((a,b)=>a+b,0);
+  const p=T().p,total=cents($('total').value),w=+$('who').value;
+  const exact=p.map((_,i)=>cents($('a'+i).value)),share=p.map((_,i)=>i).filter(i=>$('c'+i).checked);
+  const paid=p.map((_,i)=>w<0?cents($('y'+i).value):i===w?total:0),rest=total-add(exact),gap=total-add(paid);
   let err='';
-  if(Number.isNaN(rest))err='Montant non valide';
-  else if(!S.p.length)err='Ajoutez d’abord les participants';
+  if(Number.isNaN(rest+gap))err='Montant non valide';
   else if(total<=0)err='Indiquez le total';
-  else if(rest<0)err='Les parts dépassent le total de '+eur(-rest);
-  else if(rest>0&&!share.length)err='Il reste '+eur(rest)+' à attribuer';
-  return{total,exact,share,rest,err};
+  else if(rest<0)err='La consommation dépasse le total de '+eur(-rest);
+  else if(rest&&!share.length)err='Il reste '+eur(rest)+' de consommation à attribuer';
+  else if(gap)err=gap>0?'Il manque '+eur(gap)+' dans les paiements':'Les paiements dépassent de '+eur(-gap);
+  return{total,exact,share,paid,rest,err};
 }
 function calc(){
-  const d=read();
-  $('rest').className=d.err?'bad':'';
-  $('rest').textContent=d.err||(d.rest?`Reste ${eur(d.rest)} partagé entre ${d.share.length} personne(s)`:'Le compte est bon');
+  const d=read(),multi=$('who').value==='-1';
+  document.querySelectorAll('#parts .r').forEach(r=>{const c=r.querySelector('.h');c.style.display=multi?'':'none'});
+  $('rest').className=d.err?'neg':'';
+  $('rest').textContent=d.err||(d.rest?'Reste '+eur(d.rest)+' partagé entre les cochés':'Le compte est bon');
   $('save').disabled=!!d.err;$('save').style.opacity=d.err?.5:1;
 }
-function render(){
-  $('people').textContent=S.p.join(', ')||'Personne pour l’instant.';
-  const b=S.p.map(()=>0);
-  S.e.forEach(x=>{
-    b[x.payer]+=x.total;
-    x.exact.forEach((v,i)=>b[i]-=v);
-    const r=x.total-x.exact.reduce((a,v)=>a+v,0),n=x.share.length;
-    x.share.forEach((i,k)=>b[i]-=Math.floor(r/n)+(k<r%n?1:0));
-  });
-  const q=b.map((v,i)=>({v,i})),out=[];
-  for(;;){
-    q.sort((a,c)=>a.v-c.v);
-    const d=q[0],c=q[q.length-1];
-    if(!d||d.v>=0)break;
-    const m=Math.min(-d.v,c.v);d.v+=m;c.v-=m;
-    out.push(`<div class="r"><span>${esc(S.p[d.i])} → ${esc(S.p[c.i])}</span><b>${eur(m)}</b></div>`);
-  }
-  $('due').innerHTML=out.join('')||'<small>Les comptes sont équilibrés.</small>';
-  $('list').innerHTML=S.e.map(x=>`<div class="r"><span>${esc(x.label)}<br><small>${eur(x.total)}, payé par ${esc(S.p[x.payer])}</small></span><button class="s" data-m="${x.id}">Modifier</button><button class="s" data-d="${x.id}">Suppr.</button></div>`).join('')||'<small>Aucune dépense.</small>';
-}
-$('add').onclick=()=>{
-  const n=$('name').value.trim();
-  if(!n||S.p.includes(n))return;
-  const d=S.p.map((_,i)=>[$('a'+i).value,$('c'+i).checked]),l=$('label').value,t=$('total').value,p=$('payer').value,id=edit;
-  S.p.push(n);$('name').value='';store();render();form();
-  edit=id;$('label').value=l;$('total').value=t;if(p)$('payer').value=p;
-  d.forEach(([v,c],i)=>{$('a'+i).value=v;$('c'+i).checked=c});calc();
-};
-$('save').onclick=()=>{
-  const d=read();if(d.err)return;
-  const x={id:edit||Date.now(),label:$('label').value.trim()||'Dépense',payer:+$('payer').value,total:d.total,exact:d.exact,share:d.share};
-  const k=S.e.findIndex(y=>y.id===x.id);
-  k<0?S.e.push(x):S.e[k]=x;
-  store();render();form();
-};
-$('list').onclick=ev=>{
-  const t=ev.target,{m,d}=t.dataset;
-  if(m){form(S.e.find(x=>x.id==m));$('ft').scrollIntoView()}
-  if(d){
-    if(t.textContent!=='Confirmer ?'){t.textContent='Confirmer ?';return}
-    S.e=S.e.filter(x=>x.id!=d);store();render();form();
-  }
-};
-document.addEventListener('input',e=>{if(e.target.id!=='name')calc()});
-render();form();
-
-const secs=[...document.querySelectorAll('section')],nav=document.querySelector('nav'),sh=$('sh');
-['Comptes','Dépenses','Groupe'].forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>tab(i);nav.append(b)});
+const secs=[...document.querySelectorAll('section')],nav=document.querySelector('nav');
 function tab(n){secs.forEach((s,i)=>s.hidden=i!==n);[...nav.children].forEach((b,i)=>b.className=i===n?'on':'');scrollTo(0,0)}
-const total=()=>$('sum').textContent=eur(S.e.reduce((a,x)=>a+x.total,0));
-$('open').onclick=()=>{if(!S.p.length)return tab(2);form();sh.hidden=false};
-$('close').onclick=()=>{sh.hidden=true;form()};
-$('save').addEventListener('click',()=>{sh.hidden=true;total();tab(0)});
-$('list').addEventListener('click',e=>{total();if(e.target.dataset.m)sh.hidden=false});
-$('reset').onclick=e=>{const b=e.target;if(b.textContent!=='Tout effacer ?'){b.textContent='Tout effacer ?';return}b.textContent='Effacer le voyage';S={p:[],e:[]};store();render();form();total()};
-total();tab(S.p.length?0:2);
-navigator.storage?.persist?.();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-
-const say=t=>$('msg').textContent=t;
+['Comptes','Historique','Voyages'].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>tab(i);nav.append(b)});
+$('open').onclick=()=>T().p.length?form():tab(2);
+$('save').onclick=()=>{
+  const d=read(),t=T();if(d.err)return;
+  const x={id:edit||Date.now(),label:$('label').value.trim()||'Dépense',date:$('date').value,total:d.total,exact:d.exact,share:d.share,paid:d.paid};
+  const k=t.e.findIndex(y=>y.id===x.id);k<0?t.e.push(x):t.e[k]=x;
+  store();render();$('sh').hidden=true;tab(1);
+};
+document.addEventListener('click',ev=>{
+  const b=ev.target,{a,id}=b.dataset,t=T();if(!a)return;
+  if(a==='del'||a==='deltrip'){if(!b.dataset.ok){b.dataset.ok=1;b.dataset.txt=b.textContent;b.textContent='Confirmer la suppression ?';setTimeout(()=>{delete b.dataset.ok;b.textContent=b.dataset.txt},4000);return}delete b.dataset.ok;b.textContent=b.dataset.txt}
+  if(a==='close')$('sh').hidden=true;
+  if(a==='edit')return form(t.e.find(x=>x.id==id));
+  if(a==='del')t.e=t.e.filter(x=>x.id!=id);
+  if(a==='add'){const n=$('name').value.trim();if(n&&!t.p.includes(n))t.p.push(n);$('name').value=''}
+  if(a==='go')S.cur=+id;
+  if(a==='new'){S.cur=Date.now();S.t.push(trip(S.cur,'Nouveau voyage'))}
+  if(a==='deltrip'){S.t=S.t.filter(v=>v!==t);if(!S.t.length)S.t=[trip(Date.now(),'Mon voyage')];S.cur=S.t[0].id}
+  store();render();
+});
+$('tname').onchange=e=>{T().name=e.target.value.trim()||'Mon voyage';store();render()};
+$('sh').oninput=calc;
+const say=m=>$('msg').textContent=m;
 async function share(data,copy){
   try{
     if(navigator.share&&(!data.files||navigator.canShare(data)))return await navigator.share(data);
-    if(copy){await navigator.clipboard.writeText(copy);return say('Résumé copié.')}
-    const a=document.createElement('a');a.href=URL.createObjectURL(data.files[0]);a.download=data.files[0].name;a.click();
-  }catch(e){if(e.name!=='AbortError')say('Envoi impossible sur ce téléphone.')}
+    if(copy){await navigator.clipboard.writeText(copy);return alert('Résumé copié.')}
+    const l=document.createElement('a');l.href=URL.createObjectURL(data.files[0]);l.download=data.files[0].name;l.click();
+  }catch(e){if(e.name!=='AbortError')say('Envoi impossible sur cet appareil.')}
 }
 $('send').onclick=()=>{
-  const t=['Chacun sa part, total '+$('sum').textContent,'',...S.e.map(x=>`${x.label} : ${eur(x.total)} (payé par ${S.p[x.payer]})`),'','Remboursements :',...[...$('due').children].map(r=>[...r.children].map(c=>c.textContent).join(' : ')||r.textContent)].join('\n');
-  share({text:t},t);
+  const t=T(),{a,out}=accounts(t);
+  const m=[t.name+' : '+$('sum').textContent,'',...a.map(p=>`${p.n} : payé ${eur(p.paid)}, consommé ${eur(p.used)}`),'',...out.map(([d,c,v])=>`${d} doit ${eur(v)} à ${c}`)].join('\n');
+  share({text:m},m);
 };
 $('exp').onclick=()=>share({files:[new File([JSON.stringify(S)],'chacun-sa-part.txt',{type:'text/plain'})]});
 $('imp').onclick=()=>$('file').click();
-$('file').accept='.txt,.json';
-const num=Number.isInteger;
+const list=v=>Array.isArray(v)&&v.every(num);
 $('file').onchange=async e=>{
   try{
-    const d=JSON.parse(await e.target.files[0].text()),n=d.p.length,who=i=>num(i)&&i>=0&&i<n;
-    if(!d.p.every(s=>typeof s==='string')||!d.e.every(x=>num(x.id)&&typeof x.label==='string'&&who(x.payer)&&num(x.total)&&x.exact.every(num)&&x.share.every(who)))throw 0;
-    S=d;store();render();form();total();say('Sauvegarde restaurée.');
+    const d=conv(JSON.parse(await e.target.files[0].text()));
+    if(!d.t.every(v=>num(v.id)&&typeof v.name==='string'&&v.p.every(n=>typeof n==='string')&&v.e.every(x=>num(x.id)&&num(x.total)&&typeof x.label==='string'&&typeof x.date==='string'&&list(x.exact)&&list(x.paid)&&list(x.share)&&x.share.every(i=>i>=0&&i<v.p.length))))throw 0;
+    d.t.forEach(v=>{const k=S.t.findIndex(o=>o.id===v.id);k<0?S.t.push(v):S.t[k]=v});
+    S.cur=d.cur;store();render();say('Sauvegarde restaurée.');
   }catch(_){say('Ce fichier n’est pas une sauvegarde valide.')}
   e.target.value='';
 };
+store();render();tab(T().p.length?0:2);
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
