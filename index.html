@@ -28,11 +28,13 @@ table{width:100%;border-collapse:collapse;background:var(--p);border-radius:10px
 th,td{padding:9px 6px;text-align:right;border-bottom:1px solid #222c44}th:first-child,td:first-child{text-align:left;overflow-wrap:anywhere}th{color:var(--mu);font-weight:600}
 .pos{color:#3ddc97}.neg{color:#ff4d5e}.box{background:var(--p);border-radius:10px;padding:10px 12px;margin:8px 0}.r .m{width:84px;padding:8px}.r div.h{width:84px;text-align:right;color:var(--mu);font-size:13px}
 </style></head><body>
-<header><h1 id="title"></h1></header><main>
+<header><h1 id="title"></h1><small id="sync"></small></header><main>
 <div class="card"><small>Total des dépenses communes</small><span id="sum"></span></div>
 <section><h2>Bilan par personne</h2><div id="bal"></div><h2>Qui rembourse qui</h2><div id="due"></div><button id="send">Envoyer le résumé</button></section>
 <section><h2>Historique</h2><div id="list"></div></section>
 <section><h2>Ce voyage</h2><input id="tname" aria-label="Nom du voyage"><div id="people" class="r"></div><div class="r"><input id="name" placeholder="Prénom"><button class="s" data-a="add">Ajouter</button></div>
+<button data-a="link">Partager ce voyage (lien)</button>
+<div class="r"><input id="paste" placeholder="Coller un lien reçu" aria-label="Lien reçu"><button class="s" data-a="import">Importer</button></div><p id="msg2"></p>
 <h2>Mes voyages</h2><div id="trips"></div><button data-a="new">Nouveau voyage</button>
 <div class="r"><button id="exp">Sauvegarder</button><button id="imp">Restaurer</button></div><input type="file" id="file" accept=".txt,.json" hidden><p id="msg"></p>
 <button class="s" data-a="deltrip">Supprimer ce voyage</button></section>
@@ -79,7 +81,10 @@ function accounts(t){
 const names=(t,arr)=>t.p.map((n,i)=>arr[i]?esc(n)+' '+eur(arr[i]):'').filter(Boolean).join(', ');
 function render(){
   const t=T(),{a,out}=accounts(t),total=add(t.e.map(x=>x.total));
-  $('title').textContent=t.name;$('sum').textContent=eur(total);$('tname').value=t.name;
+  $('title').textContent=t.name;$('sum').textContent=eur(total);if(document.activeElement!==$('tname'))$('tname').value=t.name;
+  document.querySelector('[data-a=link]').textContent=t.sid?'Envoyer le lien d’invitation':'Mettre ce voyage en commun';
+  document.querySelector('[data-a=deltrip]').textContent=t.sid?'Retirer ce voyage de ce téléphone':'Supprimer ce voyage';
+  if(!t.sid)$('sync').textContent='';
   $('people').textContent=t.p.join(', ')||'Ajoutez les participants.';
   $('bal').innerHTML=t.p.length?'<table><tr><th>Nom</th><th>A payé</th><th>Consommé</th><th>Solde</th></tr>'+a.map(p=>{const s=p.paid-p.used;return`<tr><td><button class="s" data-a="person" data-i="${a.indexOf(p)}">${esc(p.n)} ›</button></td><td>${eur(p.paid)}</td><td>${eur(p.used)}</td><td class="${s<0?'neg':'pos'}">${s>0?'+':''}${eur(s)}</td></tr>`}).join('')+'</table><small>Solde positif : on lui doit de l’argent. Négatif : il doit en rendre.</small>':'';
   $('due').innerHTML=out.map(([d,c,m])=>`<div class="r box"><span>${esc(d)} doit à ${esc(c)}</span><b>${eur(m)}</b></div>`).join('')||'<p><small>Personne ne doit rien.</small></p>';
@@ -127,7 +132,7 @@ $('open').onclick=()=>T().p.length?form():tab(2);
 $('save').onclick=()=>{
   const d=read(),t=T();if(d.err)return;
   const x={id:edit||Date.now(),label:$('label').value.trim()||'Dépense',date:$('date').value,total:d.total,exact:d.exact,share:d.share,paid:d.paid};
-  const k=t.e.findIndex(y=>y.id===x.id);k<0?t.e.push(x):t.e[k]=x;
+  const k=t.e.findIndex(y=>y.id===x.id);k<0?t.e.push(x):t.e[k]=x;push(t,'save_expense',{e:x.id,d:x});kick();
   store();render();$('sh').hidden=true;tab(1);
 };
 document.addEventListener('click',ev=>{
@@ -139,18 +144,24 @@ document.addEventListener('click',ev=>{
     if(!who.length)who=t.p.map((_,i)=>i);
     const d=split(t.p.length,[],who,total);
     t.p.forEach((_,i)=>{$('c'+i).checked=who.includes(i);$('a'+i).value=val(d[i])});return calc()}
+  if(a==='link')return invite(t);
+  if(a==='import'){receive($('paste').value);$('paste').value='';return}
   if(a==='person')return person(+b.dataset.i);
   if(a==='pclose')$('pv').hidden=true;
   if(a==='close')$('sh').hidden=true;
   if(a==='edit')return form(t.e.find(x=>x.id==id));
-  if(a==='del')t.e=t.e.filter(x=>x.id!=id);
-  if(a==='add'){const n=$('name').value.trim();if(n&&!t.p.includes(n))t.p.push(n);$('name').value=''}
-  if(a==='go')S.cur=+id;
+  if(a==='del'){t.e=t.e.filter(x=>x.id!=id);push(t,'delete_expense',{e:+id});kick()}
+  if(a==='add')return addPerson(t);
+  if(a==='go'){S.cur=+id;kick()}
   if(a==='new'){S.cur=Date.now();S.t.push(trip(S.cur,'Nouveau voyage'))}
-  if(a==='deltrip'){S.t=S.t.filter(v=>v!==t);if(!S.t.length)S.t=[trip(Date.now(),'Mon voyage')];S.cur=S.t[0].id}
+  if(a==='deltrip'){S.q=(S.q||[]).filter(o=>o.args.t!==t.sid);S.t=S.t.filter(v=>v!==t);if(!S.t.length)S.t=[trip(Date.now(),'Mon voyage')];S.cur=S.t[0].id}
   store();render();
 });
-$('tname').onchange=e=>{T().name=e.target.value.trim()||'Mon voyage';store();render()};
+$('tname').onchange=async e=>{
+  const t=T(),n=e.target.value.trim()||'Mon voyage';
+  if(t.sid&&!await kick()){$('msg2').textContent='Réseau nécessaire pour renommer.';return render()}
+  t.name=n;push(t,'save_trip',{n,p:t.p});store();render();kick();
+};
 $('sh').oninput=calc;
 const say=m=>$('msg').textContent=m;
 async function share(data,copy){
@@ -177,7 +188,82 @@ $('file').onchange=async e=>{
   }catch(_){say('Ce fichier n’est pas une sauvegarde valide.')}
   e.target.value='';
 };
+const API='https://cuqofrshxznjnjbfzizg.supabase.co/rest/v1/rpc/',KEY='sb_publishable_Ni22jrE7t5n5cgyEdGZDJw_Jmup9t4S';
+async function rpc(fn,body){
+  const r=await fetch(API+fn,{method:'POST',cache:'no-store',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok)throw Error('erreur '+r.status);
+  const s=await r.text();return s?JSON.parse(s):null;
+}
+function push(t,fn,args){if(t.sid)(S.q=S.q||[]).push({fn,args:{t:t.sid,...args}});store()}
+function apply(t,d){
+  const raw=JSON.stringify(d);if(raw===t.raw)return;
+  const n=d.people.length,ok=typeof d.name==='string'&&d.people.every(p=>typeof p==='string')&&d.expenses.every(x=>num(x.id)&&num(x.total)&&typeof x.label==='string'&&typeof x.date==='string'&&list(x.exact)&&list(x.paid)&&list(x.share)&&x.share.every(i=>i>=0&&i<n));
+  if(!ok)throw Error('données non valides');
+  t.raw=raw;t.name=d.name;t.p=d.people;t.e=d.expenses;store();render();
+}
+let busy=null;
+const sync=()=>busy||(busy=run().finally(()=>busy=null));
+const kick=()=>(busy||Promise.resolve()).then(sync);
+async function run(){
+  const t=T();
+  try{
+    while(S.q&&S.q.length){await rpc(S.q[0].fn,S.q[0].args);S.q.shift();store()}
+    if(t.sid){
+      const d=await rpc('get_trip',{t:t.sid});
+      if(!d)throw Error('voyage introuvable');
+      if(!(S.q&&S.q.length)&&$('sh').hidden)apply(t,d);
+      $('sync').textContent='Partagé · à jour à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+    }
+    return true;
+  }catch(e){
+    $('sync').textContent='Non synchronisé ('+(navigator.onLine?e.message:'hors ligne')+'). Nouvel essai automatique.';
+    return false;
+  }
+}
+async function addPerson(t){
+  const n=$('name').value.trim();if(!n)return;
+  if(t.sid&&!await kick()){$('msg2').textContent='Réseau nécessaire pour ajouter un participant.';return}
+  if(!t.p.includes(n)){t.p.push(n);push(t,'save_trip',{n:t.name,p:t.p})}
+  $('name').value='';store();render();kick();
+}
+async function invite(t){
+  const msg=m=>$('msg2').textContent=m;
+  if(!t.sid){
+    t.sid=crypto.randomUUID();
+    push(t,'save_trip',{n:t.name,p:t.p});
+    t.e.forEach(x=>push(t,'save_expense',{e:x.id,d:x}));
+    render();msg('Envoi en cours…');
+    msg(await kick()?'Voyage en ligne. Touchez à nouveau le bouton pour envoyer le lien.':'Envoi en attente du réseau.');
+    return;
+  }
+  const url=location.href.split('#')[0]+'#t='+t.sid;
+  kick();
+  try{
+    if(navigator.share)await navigator.share({title:t.name,url});
+    else{await navigator.clipboard.writeText(url);msg('Lien copié.')}
+  }catch(e){if(e.name!=='AbortError')msg(url)}
+}
+async function receive(text){
+  const msg=m=>{$('msg2').textContent=m;tab(2)};
+  const m=text.match(/#t=([0-9a-f-]{36})/i);
+  if(!m)return msg('Lien non valide. Demandez un nouveau lien d’invitation.');
+  let t=S.t.find(v=>v.sid===m[1]);
+  if(!t){
+    try{
+      const d=await rpc('get_trip',{t:m[1]});
+      if(!d)return msg('Voyage introuvable.');
+      t={id:Date.now(),sid:m[1],name:'',p:[],e:[]};apply(t,d);S.t.push(t);
+    }catch(e){return msg('Impossible de rejoindre : vérifiez le réseau et réessayez.')}
+  }
+  S.cur=t.id;$('msg2').textContent='';store();render();tab(0);kick();
+}
 store();render();tab(T().p.length?0:2);
+const fromUrl=()=>{if(location.hash.startsWith('#t=')){receive(location.hash);history.replaceState(null,'',location.pathname)}};
+addEventListener('hashchange',fromUrl);fromUrl();
+addEventListener('online',kick);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)kick()});
+setInterval(()=>{if(!document.hidden&&(T().sid||(S.q&&S.q.length)))sync()},15000);
+sync();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
